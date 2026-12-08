@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { supabase } from './supabaseClient'
 import {
   Search, Plus, Gamepad2, Calendar, Disc, Cloud,
-  ExternalLink, CheckCircle2, Trash2, Filter, Clock
+  ExternalLink, CheckCircle2, Trash2, Filter, Clock,
+  ShoppingBag, Sparkles, X
 } from 'lucide-react'
 
 const PLATFORMS = ['PS5', 'PS4', 'PC', 'Nintendo Switch', 'Xbox Series X/S', 'Outro']
@@ -16,6 +17,7 @@ export default function App() {
   const [filterFormat, setFilterFormat] = useState('Todos')
   const [filterPlatform, setFilterPlatform] = useState('Todas')
   const [filterStatus, setFilterStatus] = useState('Todos')
+  const [filterLicense, setFilterLicense] = useState('Todas')
 
   // Busca na API (IGDB + Wikidata)
   const [searchQuery, setSearchQuery] = useState('')
@@ -29,7 +31,9 @@ export default function App() {
   const [formStore, setFormStore] = useState('')
   const [formStatus, setFormStatus] = useState('Backlog')
   const [formLastPlayed, setFormLastPlayed] = useState('')
-  const [formNotes, setFormNotes] = useState('')
+  const [formPurchasedAt, setFormPurchasedAt] = useState('')
+  const [formHasPurchased, setFormHasPurchased] = useState(true)
+  const [formIsPsPlus, setFormIsPsPlus] = useState(false)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -66,7 +70,7 @@ export default function App() {
     if (!error && data?.results) {
       setSearchResults(data.results)
     } else {
-      alert('Erro ao buscar jogos. Verifique se a Edge Function search-game está ativa.')
+      alert('Erro ao buscar: ' + (error?.message || JSON.stringify(data) || 'Falha de conexão'))
     }
     setSearching(false)
   }
@@ -77,13 +81,21 @@ export default function App() {
     setFormFormat('Digital')
     setFormStore('')
     setFormStatus('Backlog')
-    setFormLastPlayed(new Date().toISOString().split('T')[0])
-    setFormNotes('')
+    setFormLastPlayed('') // Inicia em branco ("Sem data") por padrão
+    setFormPurchasedAt('')
+    setFormHasPurchased(true)
+    setFormIsPsPlus(false)
   }
 
   async function handleSaveGame(e) {
     e.preventDefault()
     if (!selectedGame) return
+
+    if (!formHasPurchased && !formIsPsPlus) {
+      alert('Selecione pelo menos um tipo de aquisição (Licença adquirida e/ou PS Plus mensal).')
+      return
+    }
+
     setSaving(true)
 
     try {
@@ -115,7 +127,9 @@ export default function App() {
         store_or_media: formStore || null,
         status: formStatus,
         last_played_at: formLastPlayed || null,
-        notes: formNotes || null
+        purchased_at: formPurchasedAt || null,
+        has_purchased_license: formHasPurchased,
+        is_ps_plus_monthly: formIsPsPlus
       })
 
       if (libError) throw libError
@@ -140,6 +154,14 @@ export default function App() {
     fetchLibrary()
   }
 
+  async function clearLastPlayed(entryId) {
+    await supabase
+      .from('user_library')
+      .update({ last_played_at: null })
+      .eq('id', entryId)
+    fetchLibrary()
+  }
+
   async function updateStatus(entryId, newStatus) {
     await supabase
       .from('user_library')
@@ -158,6 +180,9 @@ export default function App() {
     if (filterFormat !== 'Todos' && item.format !== filterFormat) return false
     if (filterPlatform !== 'Todas' && item.platform !== filterPlatform) return false
     if (filterStatus !== 'Todos' && item.status !== filterStatus) return false
+    if (filterLicense === 'Comprado' && !item.has_purchased_license) return false
+    if (filterLicense === 'PSPlus' && !item.is_ps_plus_monthly) return false
+    if (filterLicense === 'Ambos' && !(item.has_purchased_license && item.is_ps_plus_monthly)) return false
     return true
   })
 
@@ -292,6 +317,17 @@ export default function App() {
           </select>
 
           <select
+            value={filterLicense}
+            onChange={(e) => setFilterLicense(e.target.value)}
+            className="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs"
+          >
+            <option value="Todas">Todas as Licenças</option>
+            <option value="Comprado">Licença Adquirida</option>
+            <option value="PSPlus">PS Plus Mensal</option>
+            <option value="Ambos">Comprado + PS Plus</option>
+          </select>
+
+          <select
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
             className="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs"
@@ -310,7 +346,7 @@ export default function App() {
           <div className="text-center py-16 bg-slate-900/50 rounded-xl border border-dashed border-slate-800">
             <Gamepad2 className="w-10 h-10 text-slate-600 mx-auto mb-2" />
             <p className="text-slate-400 text-sm">
-              Nenhum jogo encontrado. Use a barra acima para buscar e catalogar seu primeiro título!
+              Nenhum jogo encontrado com esses filtros.
             </p>
           </div>
         ) : (
@@ -351,13 +387,14 @@ export default function App() {
                         {g?.developer || '—'} {g?.publisher ? `• ${g.publisher}` : ''}
                       </p>
 
-                      {g?.release_date && (
-                        <p className="text-[11px] text-slate-500">
-                          Lançamento: {new Date(g.release_date + 'T00:00:00').toLocaleDateString('pt-BR')}
+                      {entry.purchased_at && (
+                        <p className="text-[11px] text-slate-400 flex items-center gap-1">
+                          <ShoppingBag className="w-3 h-3 text-slate-500" />
+                          Comprado em: {new Date(entry.purchased_at + 'T00:00:00').toLocaleDateString('pt-BR')}
                         </p>
                       )}
 
-                      {/* Badges de Plataforma e Formato */}
+                      {/* Badges de Plataforma, Formato e Licenças */}
                       <div className="flex flex-wrap items-center gap-1.5 pt-1">
                         <span className="text-xs font-medium bg-indigo-950 text-indigo-300 border border-indigo-800/70 px-2 py-0.5 rounded">
                           {entry.platform}
@@ -371,6 +408,16 @@ export default function App() {
                           {entry.format}
                           {entry.store_or_media ? ` (${entry.store_or_media})` : ''}
                         </span>
+                        {entry.has_purchased_license && (
+                          <span className="text-[11px] bg-emerald-950/80 text-emerald-300 border border-emerald-800/70 px-2 py-0.5 rounded">
+                            Adquirido
+                          </span>
+                        )}
+                        {entry.is_ps_plus_monthly && (
+                          <span className="inline-flex items-center gap-1 text-[11px] bg-amber-950/80 text-amber-300 border border-amber-700/70 px-2 py-0.5 rounded">
+                            <Sparkles className="w-3 h-3" /> PS Plus Mensal
+                          </span>
+                        )}
                       </div>
 
                       {/* Identificadores Globais */}
@@ -392,12 +439,12 @@ export default function App() {
 
                   {/* Rodapé do Card: Última vez jogado e Status */}
                   <div className="bg-slate-950/60 border-t border-slate-800/80 px-4 py-2.5 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-xs text-slate-300">
-                      <Clock className="w-3.5 h-3.5 text-slate-400" />
+                    <div className="flex items-center gap-1.5 text-xs text-slate-300 flex-wrap">
+                      <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                       <span>
                         {entry.last_played_at
                           ? new Date(entry.last_played_at + 'T00:00:00').toLocaleDateString('pt-BR')
-                          : 'Nunca jogado'}
+                          : 'Sem data'}
                       </span>
                       <button
                         onClick={() => markPlayedToday(entry.id)}
@@ -406,12 +453,21 @@ export default function App() {
                       >
                         Joguei hoje
                       </button>
+                      {entry.last_played_at && (
+                        <button
+                          onClick={() => clearLastPlayed(entry.id)}
+                          className="text-[11px] text-slate-500 hover:text-slate-300 px-1 py-0.5"
+                          title="Marcar como Sem data"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
 
                     <select
                       value={entry.status}
                       onChange={(e) => updateStatus(entry.id, e.target.value)}
-                      className="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs"
+                      className="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs shrink-0"
                     >
                       {STATUS_OPTIONS.map((s) => (
                         <option key={s} value={s}>{s}</option>
@@ -430,7 +486,7 @@ export default function App() {
         <div className="fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
           <form
             onSubmit={handleSaveGame}
-            className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl"
+            className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
           >
             <div className="flex gap-3 items-center border-b border-slate-800 pb-3">
               {selectedGame.cover_url && (
@@ -475,6 +531,31 @@ export default function App() {
               </div>
             </div>
 
+            {/* Tipo de Aquisição / Licença (permite marcar ambos) */}
+            <div className="bg-slate-800/60 border border-slate-700/80 rounded-xl p-3 space-y-2">
+              <span className="block text-xs font-medium text-slate-300">
+                Origem da Licença (pode marcar ambas)
+              </span>
+              <label className="flex items-center gap-2 text-sm text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formHasPurchased}
+                  onChange={(e) => setFormHasPurchased(e.target.checked)}
+                  className="rounded border-slate-600 bg-slate-700 text-indigo-500 focus:ring-indigo-500"
+                />
+                <span>Licença adquirida (comprado)</span>
+              </label>
+              <label className="flex items-center gap-2 text-sm text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formIsPsPlus}
+                  onChange={(e) => setFormIsPsPlus(e.target.checked)}
+                  className="rounded border-slate-600 bg-slate-700 text-amber-500 focus:ring-amber-500"
+                />
+                <span>Jogo mensal da PS Plus</span>
+              </label>
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs text-slate-400 mb-1">Loja ou Mídia (opcional)</label>
@@ -482,7 +563,7 @@ export default function App() {
                   type="text"
                   value={formStore}
                   onChange={(e) => setFormStore(e.target.value)}
-                  placeholder="Ex: PSN, Steam, Blu-ray"
+                  placeholder="Ex: PSN, Blu-ray"
                   className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm"
                 />
               </div>
@@ -501,16 +582,54 @@ export default function App() {
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs text-slate-400 mb-1 flex items-center gap-1">
-                <Calendar className="w-3.5 h-3.5" /> Última vez jogado
-              </label>
-              <input
-                type="date"
-                value={formLastPlayed}
-                onChange={(e) => setFormLastPlayed(e.target.value)}
-                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm"
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs text-slate-400 flex items-center gap-1">
+                    <ShoppingBag className="w-3.5 h-3.5" /> Compra (opcional)
+                  </label>
+                  {formPurchasedAt && (
+                    <button
+                      type="button"
+                      onClick={() => setFormPurchasedAt('')}
+                      className="text-[11px] text-indigo-400 hover:underline"
+                    >
+                      Limpar
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="date"
+                  value={formPurchasedAt}
+                  onChange={(e) => setFormPurchasedAt(e.target.value)}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-xs"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs text-slate-400 flex items-center gap-1">
+                    <Calendar className="w-3.5 h-3.5" /> Última jogatina
+                  </label>
+                  {formLastPlayed ? (
+                    <button
+                      type="button"
+                      onClick={() => setFormLastPlayed('')}
+                      className="text-[11px] text-indigo-400 hover:underline"
+                    >
+                      Sem data
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-slate-500">Sem data</span>
+                  )}
+                </div>
+                <input
+                  type="date"
+                  value={formLastPlayed}
+                  onChange={(e) => setFormLastPlayed(e.target.value)}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-xs"
+                />
+              </div>
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
