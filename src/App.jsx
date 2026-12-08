@@ -6,7 +6,7 @@ import {
   ShoppingBag, Sparkles, X
 } from 'lucide-react'
 
-const PLATFORMS = ['PS5', 'PS4', 'PC', 'Nintendo Switch', 'Xbox Series X/S', 'Outro']
+const PLATFORMS = ['PS5', 'PS4', 'PC', 'Nintendo Switch', 'Nintendo Switch 2', 'Xbox Series X/S', 'Xbox 360', 'Outro']
 const STATUS_OPTIONS = ['Jogando', 'Backlog', 'Zerado', 'Abandonado']
 
 export default function App() {
